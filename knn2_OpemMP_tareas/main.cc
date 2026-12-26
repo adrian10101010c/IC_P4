@@ -13,6 +13,7 @@
 #include <iostream>
 #include <cassert>
 #include <algorithm>
+#include <omp.h>
 
 using namespace knn;
 using namespace mnist;
@@ -31,27 +32,45 @@ using namespace crossValidation;
 int fineTuning(unsigned int minK, unsigned int maxK, const std::vector<TSample> &dataset, unsigned int folds)
 {
     assert(minK >= 1 && maxK > minK);
-    
+
     CrossValidation crossValidation = CrossValidation::NFold(dataset, folds);
-    std::cout<<"Starting search for best K parameter in range ["<<minK<<", "<<maxK<<"] using "<<crossValidation.getName()<<" with "<<dataset.size()<<" samples."<<std::endl;
-    
+    std::cout << "Starting search for best K parameter in range [" << minK << ", " << maxK
+              << "] using " << crossValidation.getName() << " with " << dataset.size() << " samples." << std::endl;
+
+    std::vector<double> accuracies(maxK - minK + 1, 0.0);
+
+    #pragma omp parallel
+    {
+        #pragma omp single
+        {
+            for (unsigned int k = minK; k <= maxK; k++)
+            {
+                #pragma omp task firstprivate(k) shared(accuracies, crossValidation)
+                {
+                    double start = omp_get_wtime();
+                    double acc = crossValidation.validate(k);
+                    accuracies[k - minK] = acc;
+
+                    #pragma omp critical
+                    std::cout << "K: " << k << " Accuracy: " << acc * 100
+                              << "% completed in " << omp_get_wtime() - start << " seconds" << std::endl;
+                }
+            }
+            #pragma omp taskwait
+        }
+    }
+
     unsigned int bestK = minK;
     double bestAccuracy = 0.0;
-    for(int k = minK; k <= maxK; k++)
+    for (unsigned int k = minK; k <= maxK; k++)
     {
-        std::cout<<"Testing k "<<k<<std::endl;
-        double start = elapsedTime();
-        
-        double accuracy = crossValidation.validate(k);
-        std::cout<<"K: "<<k<<" Accuracy: "<<accuracy * 100<<"% completed in "<<elapsedTime() - start<<" seconds"<<std::endl;
-        
-        if(accuracy > bestAccuracy)
+        if (accuracies[k - minK] > bestAccuracy)
         {
-            bestAccuracy = accuracy;
+            bestAccuracy = accuracies[k - minK];
             bestK = k;
         }
     }
-    
+
     return bestK;
 }
 
@@ -96,7 +115,7 @@ bool loadDataset(std::vector<TSample> &train, std::vector<TSample> &test)
 int main(int argc, char** argv) 
 {
     // Load MNIST dataset.
-    double totalStart = elapsedTime();
+    double totalStart = omp_get_wtime();
     std::vector<TSample> train;
     std::vector<TSample> test;
     if(!loadDataset(train, test))
@@ -105,19 +124,19 @@ int main(int argc, char** argv)
     }
     
     // Fine tune the KNN classifier with training data.
-    double start = elapsedTime();
+    double start = omp_get_wtime();
     int k = fineTuning(1, 10, std::vector<TSample>(train.begin(), train.begin() + std::min<std::size_t>(train.size(), 20000)), 5);
-    std::cout<<"Best k: "<<k<<" found in "<<elapsedTime() - start<<" seconds"<<std::endl;
+    std::cout<<"Best k: "<<k<<" found in "<<omp_get_wtime() - start<<" seconds"<<std::endl;
     
     // Test the classifier with testing data.
-    start = elapsedTime();
+    start = omp_get_wtime();
     std::vector<int> labels;
     KNN knn(train, k);
     double accuracy = knn.classifyAndEvaluate(test, labels);
     
-    std::cout<<"Test accuracy: "<<accuracy<<" completed in "<<elapsedTime() - start<<" seconds"<<std::endl;
+    std::cout<<"Test accuracy: "<<accuracy<<" completed in "<<omp_get_wtime() - start<<" seconds"<<std::endl;
     
-    std::cout<<"Total elapsed time "<<elapsedTime() - totalStart<<" seconds"<<std::endl;
+    std::cout<<"Total elapsed time "<<omp_get_wtime() - totalStart<<" seconds"<<std::endl;
     
     return 0;
 }

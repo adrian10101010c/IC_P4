@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <string>
 #include <sstream>
+#include <omp.h>
 
 using namespace knn;
 using namespace crossValidation;
@@ -23,23 +24,38 @@ using namespace crossValidation;
 /// </returns>
 double CrossValidation::validate(unsigned int k) const
 {
-    double accuracy = 0.0;
-    std::cout<<"Starting "<<this->getName()<<std::endl;
-    for(int fold=0;fold<this->folds;fold++)
+    std::vector<double> foldAcc(this->folds, 0.0);
+
+    #pragma omp critical
+    std::cout << "Starting " << this->getName() << " (k=" << k << ")" << std::endl;
+
+    for (unsigned int fold = 0; fold < this->folds; fold++)
     {
-        std::vector<TSample> train, test;
-        this->splitDataset(train, test, fold);
-     
-        std::cout<<"Testing fold "<<fold<<std::endl;
-        double start = elapsedTime();
-        KNN knn(train, k);
-        std::vector<int> labels;
-        double acc = knn.classifyAndEvaluate(test, labels);
-        accuracy += acc;
-        std::cout<<"Fold: "<<fold<<" Accuracy: "<<acc * 100<<"% completed in "<<elapsedTime() - start<<" seconds"<<std::endl;
+        #pragma omp task firstprivate(fold, k) shared(foldAcc)
+        {
+            std::vector<TSample> train, test;
+            this->splitDataset(train, test, fold);
+
+            double start = omp_get_wtime();
+            KNN knn(train, k);
+            std::vector<int> labels;
+            double acc = knn.classifyAndEvaluate(test, labels);
+            foldAcc[fold] = acc;
+
+            #pragma omp critical
+            std::cout << "k=" << k << " Fold: " << fold
+                      << " Accuracy: " << acc * 100 << "% completed in "
+                      << omp_get_wtime() - start << " seconds" << std::endl;
+        }
     }
-    
-    return accuracy /= this->folds;
+
+    #pragma omp taskwait
+
+    double accuracy = 0.0;
+    for (unsigned int fold = 0; fold < this->folds; fold++)
+        accuracy += foldAcc[fold];
+
+    return accuracy / this->folds;
 }
 
 /// <summary>
