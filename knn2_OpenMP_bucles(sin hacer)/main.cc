@@ -13,6 +13,7 @@
 #include <iostream>
 #include <cassert>
 #include <algorithm>
+#include <omp.h>
 
 using namespace knn;
 using namespace mnist;
@@ -96,7 +97,7 @@ bool loadDataset(std::vector<TSample> &train, std::vector<TSample> &test)
 int main(int argc, char** argv) 
 {
     // Load MNIST dataset.
-    double totalStart = elapsedTime();
+    double totalStart = omp_get_wtime();
     std::vector<TSample> train;
     std::vector<TSample> test;
     if(!loadDataset(train, test))
@@ -105,19 +106,19 @@ int main(int argc, char** argv)
     }
     
     // Fine tune the KNN classifier with training data.
-    double start = elapsedTime();
+    double start = omp_get_wtime();
     int k = fineTuning(1, 10, std::vector<TSample>(train.begin(), train.begin() + std::min<std::size_t>(train.size(), 20000)), 5);
-    std::cout<<"Best k: "<<k<<" found in "<<elapsedTime() - start<<" seconds"<<std::endl;
+    std::cout<<"Best k: "<<k<<" found in "<<omp_get_wtime() - start<<" seconds"<<std::endl;
     
     // Test the classifier with testing data.
-    start = elapsedTime();
+    start = omp_get_wtime();
     std::vector<int> labels;
     KNN knn(train, k);
     double accuracy = knn.classifyAndEvaluate(test, labels);
     
-    std::cout<<"Test accuracy: "<<accuracy<<" completed in "<<elapsedTime() - start<<" seconds"<<std::endl;
+    std::cout<<"Test accuracy: "<<accuracy<<" completed in "<<omp_get_wtime() - start<<" seconds"<<std::endl;
     
-    std::cout<<"Total elapsed time "<<elapsedTime() - totalStart<<" seconds"<<std::endl;
+    std::cout<<"Total elapsed time "<<omp_get_wtime() - totalStart<<" seconds"<<std::endl;
     
     return 0;
 }
