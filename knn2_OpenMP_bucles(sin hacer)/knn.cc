@@ -168,13 +168,15 @@ double KNN::classifyAndEvaluate(const std::vector<TSample> &test, std::vector<in
 {
     if (test.empty()) throw std::invalid_argument("Test set is empty");
     int matches = 0;
-    for(int i=0;i<test.size();i++)
+    const int n = static_cast<int>(test.size());
+    labels.resize(n);
+    #pragma omp parallel for default(none) shared(test, labels, n) reduction(+:matches) schedule(runtime)
+    for (int i = 0; i < n; i++)
     {
-        std::cout<<i<<"/"<<test.size()<<"\r"<<std::flush;
         int label = this->classify(test[i]);
-        labels.push_back(label);
+        labels[i] = label;
         
-        if(label == test[i].label) matches++;
+        if (label == test[i].label) matches++;
     }
     
     return matches / (double)test.size();
